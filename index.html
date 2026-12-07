@@ -1,253 +1,408 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Jeu de dames</title>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<style>
-:root{--bg:#f4f6fa;--fg:#14202e;--card:#fff;--line:#8aa2ba;--lt:#f0d9b5;--dk:#a9794f;--acc:#1f6feb;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1722;--fg:#e8eef6;--card:#182333;--line:#4a617a;--lt:#c9ae86;--dk:#7d5535;--acc:#4c9aff}}
-:root[data-theme="dark"]{--bg:#0f1722;--fg:#e8eef6;--card:#182333;--line:#4a617a;--lt:#c9ae86;--dk:#7d5535;--acc:#4c9aff}
-*{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,sans-serif}
-main{max-width:480px;margin:0 auto;padding:16px}
-h1{font-size:22px;margin:0 0 12px}
-.card{background:var(--card);border-radius:14px;padding:14px}
-input,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 12px;background:var(--card);color:var(--fg)}
-button.p{background:var(--acc);color:#fff;border-color:var(--acc)}
-.row{display:flex;gap:8px;margin-top:10px}.row input{flex:1;min-width:0}
-#st{font-weight:600;padding:10px 12px;border-radius:10px;background:var(--card);margin-bottom:12px;min-height:44px}
-#bd{display:grid;grid-template-columns:repeat(8,1fr);border-radius:8px;overflow:hidden;margin-bottom:12px}
-#bd>*{aspect-ratio:1;border:0;border-radius:0;padding:0;position:relative;display:flex;align-items:center;justify-content:center}
-#bd .l{background:var(--lt)}#bd .d{background:var(--dk)}
-#bd .s{outline:4px solid var(--acc);outline-offset:-4px}
-#bd .t::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(255,255,255,.7)}
-.pc{width:80%;height:80%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:clamp(14px,5vw,26px);line-height:1;box-shadow:inset 0 -3px 0 rgba(0,0,0,.25)}
-.pc.b{background:#f4f1ea;color:#b58900}.pc.n{background:#2b2b2b;color:#ffd84c}
-</style></head><body><main>
-<h1>⚫⚪ Jeu de dames</h1>
-<div id="lobby" class="card">
-  <div>Les deux joueurs saisissent le même code de partie.</div>
-  <div class="row"><input id="code" maxlength="12" autocapitalize="none" aria-label="Code de partie"><button class="p" id="join">Rejoindre</button></div>
-  <div id="err" style="margin-top:8px"></div>
-</div>
-<div id="game" hidden>
-  <div id="st"></div>
-  <div id="bd"></div>
-  <div class="row" id="act" style="margin:0"></div>
-</div>
-</main>
-<script>
-// ---------- État du jeu ----------
-// Case (ligne r, colonne c) = board[r*8+c]
-// "" vide, "b" pion blanc, "B" dame blanche, "n" pion noir, "N" dame noire
-let board=[],turn="b",chain=null,sel=null,round=0,moves=0,over=false,result="";
-let againMe=false,againOpp=false;
-const $=i=>document.getElementById(i);
-$("code").value=Math.random().toString(36).slice(2,6);
-const DIRS=[[-1,-1],[-1,1],[1,-1],[1,1]];
-const inB=(r,c)=>r>=0&&r<8&&c>=0&&c<8;
+<html lang="fr">
 
-function newGame(){
-  board=Array(64).fill("");
-  for(let i=0;i<64;i++){
-    const r=i>>3,c=i&7;
-    if((r+c)%2===1){if(r<3)board[i]="n";else if(r>4)board[i]="b"}
-  }
-  turn="b";chain=null;sel=null;moves=0;over=false;result="";
-}
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Jeu de dames</title>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script data-goatcounter="https://emmanuel-jay.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+    <style>
+        :root {
+            --bg: #f4f6fa;
+            --fg: #14202e;
+            --card: #fff;
+            --line: #8aa2ba;
+            --lt: #f0d9b5;
+            --dk: #a9794f;
+            --acc: #1f6feb;
+            box-sizing: border-box;
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px)
+        }
 
-// ---------- Règles ----------
-// Prises possibles pour la pièce en "pos" ("taken" = pièces déjà prises pendant cette rafle)
-function jumps(pos,taken){
-  const pc=board[pos],col=pc.toLowerCase(),king=pc!==col,r0=pos>>3,c0=pos&7,out=[];
-  for(const [dr,dc] of DIRS){
-    let r=r0+dr,c=c0+dc;
-    if(king)while(inB(r,c)&&board[r*8+c]===""){r+=dr;c+=dc}   // la dame glisse jusqu’à une pièce
-    if(!inB(r,c))continue;
-    const cap=r*8+c;
-    if(!board[cap]||board[cap].toLowerCase()===col||taken.includes(cap))continue;
-    let r2=r+dr,c2=c+dc;
-    while(inB(r2,c2)&&board[r2*8+c2]===""){
-      out.push({from:pos,to:r2*8+c2,cap});
-      if(!king)break;   // un pion se pose juste derrière, une dame peut aller plus loin
-      r2+=dr;c2+=dc;
-    }
-  }
-  return out;
-}
-// Déplacements simples (sans prise)
-function slides(pos){
-  const pc=board[pos],col=pc.toLowerCase(),king=pc!==col,r0=pos>>3,c0=pos&7,fw=col==="b"?-1:1,out=[];
-  for(const [dr,dc] of DIRS){
-    if(!king&&dr!==fw)continue;   // un pion avance seulement
-    let r=r0+dr,c=c0+dc;
-    while(inB(r,c)&&board[r*8+c]===""){
-      out.push({from:pos,to:r*8+c});
-      if(!king)break;
-      r+=dr;c+=dc;
-    }
-  }
-  return out;
-}
-// Coups autorisés pour le joueur dont c’est le tour (la prise est obligatoire)
-function legalMoves(){
-  if(chain)return jumps(chain.pos,chain.taken);   // rafle en cours : on continue avec la même pièce
-  let caps=[],plain=[];
-  for(let i=0;i<64;i++){
-    if(board[i]&&board[i].toLowerCase()===turn){caps=caps.concat(jumps(i,[]));plain=plain.concat(slides(i))}
-  }
-  return caps.length?caps:plain;
-}
-function applyStep(from,to){
-  const mv=legalMoves().find(m=>m.from===from&&m.to===to);
-  if(!mv)return false;
-  board[to]=board[from];board[from]="";
-  moves++;
-  if(mv.cap!==undefined){
-    chain=chain||{pos:to,taken:[]};
-    chain.pos=to;chain.taken.push(mv.cap);
-    if(jumps(to,chain.taken).length){render();return true}   // la rafle continue
-    chain.taken.forEach(i=>{board[i]=""});                   // fin de rafle : on retire les pièces prises
-  }
-  chain=null;
-  if(board[to]==="b"&&to>>3===0)board[to]="B";   // promotion en dame
-  if(board[to]==="n"&&to>>3===7)board[to]="N";
-  const mover=turn;
-  turn=turn==="b"?"n":"b";
-  if(legalMoves().length===0){over=true;result=mover}   // l’autre ne peut plus jouer : perdu
-  render();
-  return true;
-}
-function checkAgain(){
-  if(!(againMe&&againOpp))return;
-  round++;newGame();againMe=againOpp=false;
-  render();
-}
+        @media (prefers-color-scheme:dark) {
+            :root:not([data-theme="light"]) {
+                --bg: #0f1722;
+                --fg: #e8eef6;
+                --card: #182333;
+                --line: #4a617a;
+                --lt: #c9ae86;
+                --dk: #7d5535;
+                --acc: #4c9aff
+            }
+        }
 
-// ---------- Affichage ----------
-// L’hôte a les blancs à la manche 0, puis on échange les couleurs à chaque manche
-function mark(){return (host===(round%2===0))?"b":"n"}
-function status(){
-  if(lost)return "Connexion perdue, reconnexion…";
-  if(over){
-    if(againMe)return "En attente de l’adversaire…";
-    return result===mark()?"Gagné ! 🎉":"Perdu…";
-  }
-  if(turn!==mark())return "L’adversaire joue…";
-  if(chain)return "Continue ta prise !";
-  const cap=legalMoves().some(m=>m.cap!==undefined);
-  return "À toi de jouer ("+(mark()==="b"?"blancs":"noirs")+")"+(cap?" — prise obligatoire":"");
-}
-function clickCell(i){
-  if(over||lost||turn!==mark())return;
-  const ms=legalMoves();
-  if(sel!==null&&ms.some(m=>m.from===sel&&m.to===i)){
-    const f=sel;
-    applyStep(f,i);
-    send({k:"step",from:f,to:i});
-    sel=chain?chain.pos:null;
-  }else if(!chain&&ms.some(m=>m.from===i)){
-    sel=i;
-  }else if(!chain){
-    sel=null;
-  }
-  render();
-}
-function render(){
-  $("st").textContent=status();
-  const mine=!over&&!lost&&turn===mark();
-  if(mine&&chain)sel=chain.pos;
-  const targets=mine&&sel!==null?legalMoves().filter(m=>m.from===sel).map(m=>m.to):[];
-  const flip=mark()==="n";   // les noirs voient le plateau retourné, leur camp en bas
-  const bd=$("bd");bd.innerHTML="";
-  for(let v=0;v<64;v++){
-    const i=flip?63-v:v,dark=((i>>3)+(i&7))%2===1;
-    const e=document.createElement(dark?"button":"div");
-    e.className=(dark?"d":"l")+(i===sel&&mine?" s":"")+(targets.includes(i)?" t":"");
-    if(dark){e.setAttribute("aria-label","Case "+(i+1));e.onclick=()=>clickCell(i)}
-    if(board[i]){
-      const p=document.createElement("span"),king=board[i]!==board[i].toLowerCase();
-      p.className="pc "+board[i].toLowerCase();
-      p.textContent=king?"♛":"";
-      e.appendChild(p);
-    }
-    bd.appendChild(e);
-  }
-  const a=$("act");a.innerHTML="";
-  if(over&&!againMe){
-    const b=document.createElement("button");
-    b.className="p";b.textContent="Rejouer";
-    b.onclick=()=>{againMe=true;send({k:"again"});checkAgain();render()};
-    a.appendChild(b);
-  }
-}
+        :root[data-theme="dark"] {
+            --bg: #0f1722;
+            --fg: #e8eef6;
+            --card: #182333;
+            --line: #4a617a;
+            --lt: #c9ae86;
+            --dk: #7d5535;
+            --acc: #4c9aff
+        }
 
-// ---------- Messages reçus ----------
-function onData(d){
-  if(!d)return;
-  if(d.k==="step"&&!over&&turn!==mark())applyStep(d.from,d.to);
-  if(d.k==="again"){againOpp=true;checkAgain()}
-  if(d.k==="sync"&&(d.round>round||(d.round===round&&d.moves>moves))){
-    if(d.round>round)againMe=againOpp=false;
-    board=d.board;turn=d.turn;chain=d.chain;round=d.round;moves=d.moves;over=d.over;result=d.result;sel=null;
-    render();
-  }
-}
+        * {
+            box-sizing: border-box
+        }
 
-// ---------- Connexion (même principe que les autres jeux) ----------
-let conn=null,me=null,hostId="",host=false,lost=false,started=false,wl=null;
-function send(d){if(conn&&conn.open)conn.send(d)}
-function sync(){send({k:"sync",board,turn,chain,round,moves,over,result})}
-function retry(){
-  if(host||!lost||(conn&&conn.open))return;
-  if(me.disconnected&&!me.destroyed)me.reconnect();
-  wire(me.connect(hostId));
-  setTimeout(retry,4000);
-}
-function wire(c){
-  conn=c;
-  const go=()=>{
-    if(c!==conn)return;
-    lost=false;
-    if(!started){started=true;$("lobby").hidden=true;$("game").hidden=false}
-    sync();render();
-  };
-  c.open?go():c.on("open",go);
-  c.on("data",d=>{if(c===conn)onData(d)});
-  c.on("close",()=>{
-    if(c!==conn||!started)return;
-    lost=true;render();
-    if(!host)setTimeout(retry,1500);
-  });
-}
-async function keepAwake(){try{if(navigator.wakeLock)wl=await navigator.wakeLock.request("screen")}catch(e){}}
-document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState!=="visible"||!started)return;
-  keepAwake();
-  if(me&&me.disconnected&&!me.destroyed)me.reconnect();
-  if(lost)retry();
-});
-function start(code){
-  hostId="dames-"+code.toLowerCase().replace(/[^a-z0-9]/g,"");
-  const err=$("err");
-  err.textContent="Connexion…";
-  const p=new Peer(hostId);
-  p.on("open",()=>{host=true;me=p;err.textContent="En attente de l’autre joueur (code : "+code+")…"});
-  p.on("connection",c=>{
-    if(conn&&!started){c.close();return}
-    const old=conn;wire(c);
-    if(old)try{old.close()}catch(e){}
-  });
-  p.on("disconnected",()=>{if(!p.destroyed)p.reconnect()});
-  p.on("error",e=>{
-    if(e.type==="unavailable-id"){
-      const g=new Peer();me=g;
-      g.on("open",()=>{host=false;wire(g.connect(hostId))});
-      g.on("disconnected",()=>{if(!g.destroyed)g.reconnect()});
-      g.on("error",x=>{if(!started)err.textContent="Erreur : "+x.type});
-    }else if(!started)err.textContent="Erreur : "+e.type;
-  });
-}
-$("join").onclick=()=>{const c=$("code").value.trim();if(c){keepAwake();start(c)}};
-newGame();
-</script></body></html>
+        html,
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--fg);
+            font: 16px/1.4 system-ui, -apple-system, sans-serif
+        }
+
+        main {
+            max-width: 480px;
+            margin: 0 auto;
+            padding: 16px
+        }
+
+        h1 {
+            font-size: 22px;
+            margin: 0 0 12px
+        }
+
+        .card {
+            background: var(--card);
+            border-radius: 14px;
+            padding: 14px
+        }
+
+        input,
+        button {
+            font: inherit;
+            border-radius: 10px;
+            border: 1px solid var(--line);
+            padding: 10px 12px;
+            background: var(--card);
+            color: var(--fg)
+        }
+
+        button.p {
+            background: var(--acc);
+            color: #fff;
+            border-color: var(--acc)
+        }
+
+        .row {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px
+        }
+
+        .row input {
+            flex: 1;
+            min-width: 0
+        }
+
+        #st {
+            font-weight: 600;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: var(--card);
+            margin-bottom: 12px;
+            min-height: 44px
+        }
+
+        #bd {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 12px
+        }
+
+        #bd>* {
+            aspect-ratio: 1;
+            border: 0;
+            border-radius: 0;
+            padding: 0;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center
+        }
+
+        #bd .l {
+            background: var(--lt)
+        }
+
+        #bd .d {
+            background: var(--dk)
+        }
+
+        #bd .s {
+            outline: 4px solid var(--acc);
+            outline-offset: -4px
+        }
+
+        #bd .t::after {
+            content: "";
+            position: absolute;
+            width: 30%;
+            height: 30%;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, .7)
+        }
+
+        .pc {
+            width: 80%;
+            height: 80%;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(14px, 5vw, 26px);
+            line-height: 1;
+            box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .25)
+        }
+
+        .pc.b {
+            background: #f4f1ea;
+            color: #b58900
+        }
+
+        .pc.n {
+            background: #2b2b2b;
+            color: #ffd84c
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>⚫⚪ Jeu de dames</h1>
+        <div id="lobby" class="card">
+            <div>Les deux joueurs saisissent le même code de partie.</div>
+            <div class="row"><input id="code" maxlength="12" autocapitalize="none" aria-label="Code de partie"><button
+                    class="p" id="join">Rejoindre</button></div>
+            <div id="err" style="margin-top:8px"></div>
+        </div>
+        <div id="game" hidden>
+            <div id="st"></div>
+            <div id="bd"></div>
+            <div class="row" id="act" style="margin:0"></div>
+        </div>
+    </main>
+    <script>
+        // ---------- État du jeu ----------
+        // Case (ligne r, colonne c) = board[r*8+c]
+        // "" vide, "b" pion blanc, "B" dame blanche, "n" pion noir, "N" dame noire
+        let board = [], turn = "b", chain = null, sel = null, round = 0, moves = 0, over = false, result = "";
+        let againMe = false, againOpp = false;
+        const $ = i => document.getElementById(i);
+        $("code").value = Math.random().toString(36).slice(2, 6);
+        const DIRS = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+        const inB = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+
+        function newGame() {
+            board = Array(64).fill("");
+            for (let i = 0; i < 64; i++) {
+                const r = i >> 3, c = i & 7;
+                if ((r + c) % 2 === 1) {if (r < 3) board[i] = "n"; else if (r > 4) board[i] = "b"}
+            }
+            turn = "b"; chain = null; sel = null; moves = 0; over = false; result = "";
+        }
+
+        // ---------- Règles ----------
+        // Prises possibles pour la pièce en "pos" ("taken" = pièces déjà prises pendant cette rafle)
+        function jumps(pos, taken) {
+            const pc = board[pos], col = pc.toLowerCase(), king = pc !== col, r0 = pos >> 3, c0 = pos & 7, out = [];
+            for (const [dr, dc] of DIRS) {
+                let r = r0 + dr, c = c0 + dc;
+                if (king) while (inB(r, c) && board[r * 8 + c] === "") {r += dr; c += dc}   // la dame glisse jusqu’à une pièce
+                if (!inB(r, c)) continue;
+                const cap = r * 8 + c;
+                if (!board[cap] || board[cap].toLowerCase() === col || taken.includes(cap)) continue;
+                let r2 = r + dr, c2 = c + dc;
+                while (inB(r2, c2) && board[r2 * 8 + c2] === "") {
+                    out.push({from: pos, to: r2 * 8 + c2, cap});
+                    if (!king) break;   // un pion se pose juste derrière, une dame peut aller plus loin
+                    r2 += dr; c2 += dc;
+                }
+            }
+            return out;
+        }
+        // Déplacements simples (sans prise)
+        function slides(pos) {
+            const pc = board[pos], col = pc.toLowerCase(), king = pc !== col, r0 = pos >> 3, c0 = pos & 7, fw = col === "b" ? -1 : 1, out = [];
+            for (const [dr, dc] of DIRS) {
+                if (!king && dr !== fw) continue;   // un pion avance seulement
+                let r = r0 + dr, c = c0 + dc;
+                while (inB(r, c) && board[r * 8 + c] === "") {
+                    out.push({from: pos, to: r * 8 + c});
+                    if (!king) break;
+                    r += dr; c += dc;
+                }
+            }
+            return out;
+        }
+        // Coups autorisés pour le joueur dont c’est le tour (la prise est obligatoire)
+        function legalMoves() {
+            if (chain) return jumps(chain.pos, chain.taken);   // rafle en cours : on continue avec la même pièce
+            let caps = [], plain = [];
+            for (let i = 0; i < 64; i++) {
+                if (board[i] && board[i].toLowerCase() === turn) {caps = caps.concat(jumps(i, [])); plain = plain.concat(slides(i))}
+            }
+            return caps.length ? caps : plain;
+        }
+        function applyStep(from, to) {
+            const mv = legalMoves().find(m => m.from === from && m.to === to);
+            if (!mv) return false;
+            board[to] = board[from]; board[from] = "";
+            moves++;
+            if (mv.cap !== undefined) {
+                chain = chain || {pos: to, taken: []};
+                chain.pos = to; chain.taken.push(mv.cap);
+                if (jumps(to, chain.taken).length) {render(); return true}   // la rafle continue
+                chain.taken.forEach(i => {board[i] = ""});                   // fin de rafle : on retire les pièces prises
+            }
+            chain = null;
+            if (board[to] === "b" && to >> 3 === 0) board[to] = "B";   // promotion en dame
+            if (board[to] === "n" && to >> 3 === 7) board[to] = "N";
+            const mover = turn;
+            turn = turn === "b" ? "n" : "b";
+            if (legalMoves().length === 0) {over = true; result = mover}   // l’autre ne peut plus jouer : perdu
+            render();
+            return true;
+        }
+        function checkAgain() {
+            if (!(againMe && againOpp)) return;
+            round++; newGame(); againMe = againOpp = false;
+            render();
+        }
+
+        // ---------- Affichage ----------
+        // L’hôte a les blancs à la manche 0, puis on échange les couleurs à chaque manche
+        function mark() {return (host === (round % 2 === 0)) ? "b" : "n"}
+        function status() {
+            if (lost) return "Connexion perdue, reconnexion…";
+            if (over) {
+                if (againMe) return "En attente de l’adversaire…";
+                return result === mark() ? "Gagné ! 🎉" : "Perdu…";
+            }
+            if (turn !== mark()) return "L’adversaire joue…";
+            if (chain) return "Continue ta prise !";
+            const cap = legalMoves().some(m => m.cap !== undefined);
+            return "À toi de jouer (" + (mark() === "b" ? "blancs" : "noirs") + ")" + (cap ? " — prise obligatoire" : "");
+        }
+        function clickCell(i) {
+            if (over || lost || turn !== mark()) return;
+            const ms = legalMoves();
+            if (sel !== null && ms.some(m => m.from === sel && m.to === i)) {
+                const f = sel;
+                applyStep(f, i);
+                send({k: "step", from: f, to: i});
+                sel = chain ? chain.pos : null;
+            } else if (!chain && ms.some(m => m.from === i)) {
+                sel = i;
+            } else if (!chain) {
+                sel = null;
+            }
+            render();
+        }
+        function render() {
+            $("st").textContent = status();
+            const mine = !over && !lost && turn === mark();
+            if (mine && chain) sel = chain.pos;
+            const targets = mine && sel !== null ? legalMoves().filter(m => m.from === sel).map(m => m.to) : [];
+            const flip = mark() === "n";   // les noirs voient le plateau retourné, leur camp en bas
+            const bd = $("bd"); bd.innerHTML = "";
+            for (let v = 0; v < 64; v++) {
+                const i = flip ? 63 - v : v, dark = ((i >> 3) + (i & 7)) % 2 === 1;
+                const e = document.createElement(dark ? "button" : "div");
+                e.className = (dark ? "d" : "l") + (i === sel && mine ? " s" : "") + (targets.includes(i) ? " t" : "");
+                if (dark) {e.setAttribute("aria-label", "Case " + (i + 1)); e.onclick = () => clickCell(i)}
+                if (board[i]) {
+                    const p = document.createElement("span"), king = board[i] !== board[i].toLowerCase();
+                    p.className = "pc " + board[i].toLowerCase();
+                    p.textContent = king ? "♛" : "";
+                    e.appendChild(p);
+                }
+                bd.appendChild(e);
+            }
+            const a = $("act"); a.innerHTML = "";
+            if (over && !againMe) {
+                const b = document.createElement("button");
+                b.className = "p"; b.textContent = "Rejouer";
+                b.onclick = () => {againMe = true; send({k: "again"}); checkAgain(); render()};
+                a.appendChild(b);
+            }
+        }
+
+        // ---------- Messages reçus ----------
+        function onData(d) {
+            if (!d) return;
+            if (d.k === "step" && !over && turn !== mark()) applyStep(d.from, d.to);
+            if (d.k === "again") {againOpp = true; checkAgain()}
+            if (d.k === "sync" && (d.round > round || (d.round === round && d.moves > moves))) {
+                if (d.round > round) againMe = againOpp = false;
+                board = d.board; turn = d.turn; chain = d.chain; round = d.round; moves = d.moves; over = d.over; result = d.result; sel = null;
+                render();
+            }
+        }
+
+        // ---------- Connexion (même principe que les autres jeux) ----------
+        let conn = null, me = null, hostId = "", host = false, lost = false, started = false, wl = null;
+        function send(d) {if (conn && conn.open) conn.send(d)}
+        function sync() {send({k: "sync", board, turn, chain, round, moves, over, result})}
+        function retry() {
+            if (host || !lost || (conn && conn.open)) return;
+            if (me.disconnected && !me.destroyed) me.reconnect();
+            wire(me.connect(hostId));
+            setTimeout(retry, 4000);
+        }
+        function wire(c) {
+            conn = c;
+            const go = () => {
+                if (c !== conn) return;
+                lost = false;
+                if (!started) {started = true; $("lobby").hidden = true; $("game").hidden = false}
+                sync(); render();
+            };
+            c.open ? go() : c.on("open", go);
+            c.on("data", d => {if (c === conn) onData(d)});
+            c.on("close", () => {
+                if (c !== conn || !started) return;
+                lost = true; render();
+                if (!host) setTimeout(retry, 1500);
+            });
+        }
+        async function keepAwake() {try {if (navigator.wakeLock) wl = await navigator.wakeLock.request("screen")} catch (e) { } }
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState !== "visible" || !started) return;
+            keepAwake();
+            if (me && me.disconnected && !me.destroyed) me.reconnect();
+            if (lost) retry();
+        });
+        function start(code) {
+            hostId = "dames-" + code.toLowerCase().replace(/[^a-z0-9]/g, "");
+            const err = $("err");
+            err.textContent = "Connexion…";
+            const p = new Peer(hostId);
+            p.on("open", () => {host = true; me = p; err.textContent = "En attente de l’autre joueur (code : " + code + ")…"});
+            p.on("connection", c => {
+                if (conn && !started) {c.close(); return }
+                const old = conn; wire(c);
+                if (old) try {old.close()} catch (e) { }
+            });
+            p.on("disconnected", () => {if (!p.destroyed) p.reconnect()});
+            p.on("error", e => {
+                if (e.type === "unavailable-id") {
+                    const g = new Peer(); me = g;
+                    g.on("open", () => {host = false; wire(g.connect(hostId))});
+                    g.on("disconnected", () => {if (!g.destroyed) g.reconnect()});
+                    g.on("error", x => {if (!started) err.textContent = "Erreur : " + x.type});
+                } else if (!started) err.textContent = "Erreur : " + e.type;
+            });
+        }
+        $("join").onclick = () => {const c = $("code").value.trim(); if (c) {keepAwake(); start(c)} };
+        newGame();
+    </script>
+</body>
+
+</html>
