@@ -180,6 +180,8 @@
             <div>Les deux joueurs saisissent le même code de partie.</div>
             <div class="row"><input id="code" maxlength="12" autocapitalize="none" aria-label="Code de partie"><button
                     class="p" id="join">Rejoindre</button></div>
+            <div class="row"><input id="tel" type="tel" placeholder="N° du destinataire (facultatif)"
+                    aria-label="Numéro"><button id="sms">Envoyer par SMS</button></div>
             <div id="err" style="margin-top:8px"></div>
         </div>
         <div id="game" hidden>
@@ -195,7 +197,7 @@
         let board = [], turn = "b", chain = null, sel = null, round = 0, moves = 0, over = false, result = "";
         let againMe = false, againOpp = false;
         const $ = i => document.getElementById(i);
-        $("code").value = Math.random().toString(36).slice(2, 6);
+        $("code").value = new URLSearchParams(location.search).get("code") || Math.random().toString(36).slice(2, 6);
         const DIRS = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
         const inB = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
 
@@ -402,6 +404,12 @@
         }
         $("join").onclick = () => {const c = $("code").value.trim(); if (c) {keepAwake(); start(c)} };
         newGame();
+        $("sms").onclick = () => {
+            const code = $("code").value.trim();
+            const lien = location.origin + location.pathname + "?code=" + encodeURIComponent(code);
+            const texte = "On joue au Dames ? Ouvre " + lien;
+            location.href = "sms:" + $("tel").value.trim() + "?&body=" + encodeURIComponent(texte);
+        };
     </script>
 </body>
 
